@@ -3,22 +3,27 @@ const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
 const path = require('path');
+const { loadConfig } = require('./config');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
-const DATA_FILE = path.join(__dirname, 'data', 'db.json');
+const config = loadConfig();
+const PORT = config.port;
+const DATA_FILE = config.dataFile;
+
+if (config.trustProxy) app.set('trust proxy', 1);
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'kosmeal-development-secret-change-this',
+  secret: config.sessionSecret,
   resave: false,
   saveUninitialized: false,
-  cookie: { httpOnly: true, sameSite: 'lax', maxAge: 1000 * 60 * 60 * 8 }
+  cookie: { httpOnly: true, sameSite: 'lax', secure: config.secureCookies, maxAge: 1000 * 60 * 60 * 8 }
 }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 function readDB() {
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
   if (!fs.existsSync(DATA_FILE)) {
     const initial = { users: [], menus: [], schedules: [], budgets: [] };
     fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2));
@@ -39,7 +44,6 @@ function currentUser(db, req) {
   return db.users.find(u => u.id === req.session.userId);
 }
 
-// Auth
 app.post('/api/auth/register', async (req, res) => {
   const { name, email, password } = req.body;
   if (!name || !email || !password) return res.status(400).json({ message: 'Nama, email, dan password wajib diisi.' });
@@ -75,7 +79,6 @@ app.get('/api/auth/me', auth, (req, res) => {
   res.json({ id: user.id, name: user.name, email: user.email });
 });
 
-// Menu CRUD
 app.get('/api/menus', auth, (req, res) => {
   const db = readDB();
   res.json(db.menus.filter(x => x.userId === req.session.userId));
@@ -107,7 +110,6 @@ app.delete('/api/menus/:id', auth, (req, res) => {
   writeDB(db); res.json({ message: 'Menu berhasil dihapus.' });
 });
 
-// Weekly schedules
 app.get('/api/schedules', auth, (req, res) => {
   const db = readDB();
   const items = db.schedules.filter(x => x.userId === req.session.userId).map(s => ({
@@ -133,7 +135,6 @@ app.delete('/api/schedules/:id', auth, (req, res) => {
   writeDB(db); res.json({ message: 'Jadwal berhasil dihapus.' });
 });
 
-// Weekly budget
 app.get('/api/budgets', auth, (req, res) => {
   const db = readDB();
   res.json(db.budgets.filter(x => x.userId === req.session.userId));
@@ -169,4 +170,4 @@ function addDays(date, days) {
 }
 
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
-app.listen(PORT, () => console.log(`KosMeal berjalan di http://localhost:${PORT}`));
+app.listen(PORT, config.host, () => console.log(`KosMeal berjalan di http://${config.host}:${PORT}`));
